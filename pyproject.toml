@@ -1,14 +1,49 @@
+[build-system]
+requires = [
+  "scikit-build-core>=0.11",
+  "pybind11>=3.0",
+  "numpy>=2.3",
+]
+build-backend = "scikit_build_core.build"
+
 [project]
 name = "vitlib-fast"
 version = "0.1.0"
-description = "Add your description here"
+description = "Machine-optimized VitLib evaluation kernels"
 readme = "README.md"
-requires-python = ">=3.14"
-dependencies = []
+requires-python = ">=3.11"
+dependencies = [
+  "numpy>=2.0",
+  "opencv-python-headless>=4.10",
+]
 
-[project.scripts]
-vitlib-fast = "vitlib_fast:main"
+[project.optional-dependencies]
+test = [
+  "hypothesis>=6.100",
+  "pytest>=8",
+]
+cuda = [
+    "cupy-cuda12x>=14.2.0",
+]
 
-[build-system]
-requires = ["uv_build>=0.13.7,<0.14.0"]
-build-backend = "uv_build"
+[tool.scikit-build]
+wheel.packages = ["src/vitlib_fast"]
+build-dir = "build/{wheel_tag}"
+cmake.build-type = "Release"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+markers = [
+  "cuda: requires an accessible NVIDIA CUDA device",
+  "performance: compares wall time against the GitHub VitLib reference",
+]
+
+[tool.uv.sources]
+vitlib = { git = "https://github.com/Kotetsu0000/VitLib.git" }
+
+[dependency-groups]
+dev = [
+    "torch>=2.15.0",
+    "vitlib",
+]

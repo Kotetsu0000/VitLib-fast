@@ -117,3 +117,67 @@ def test_cuda_reserve_guard_falls_back_to_cpu(monkeypatch):
     expected = vitlib_fast.evaluate_membrane_prediction_range(pred, ans, **kwargs)
     actual = vitlib_fast.evaluate_membrane_prediction_range(pred_tensor, ans, **kwargs)
     np.testing.assert_array_equal(actual, expected)
+
+
+def test_torch_cuda_auxiliary_operations_remain_on_device():
+    pred, ans = _fixture()
+    binary = torch.as_tensor(ans, device="cuda")
+
+    actual_nwg = vitlib_fast.NWG(binary, symmetric=True)
+    assert actual_nwg.is_cuda and actual_nwg.dtype == torch.uint8
+    np.testing.assert_array_equal(actual_nwg.cpu().numpy(), VitLib.NWG(ans, symmetric=True, multithread=False))
+
+    binary01 = binary // 255
+    actual_width = vitlib_fast.modify_line_width(binary01, 2)
+    assert actual_width.is_cuda
+    np.testing.assert_array_equal(actual_width.cpu().numpy(), VitLib.modify_line_width(ans // 255, 2))
+
+    actual_reduced = vitlib_fast.small_area_reduction(binary01, 5)
+    assert actual_reduced.is_cuda
+    np.testing.assert_array_equal(actual_reduced.cpu().numpy(), VitLib.small_area_reduction(ans // 255, 5))
+
+
+def test_torch_cuda_batch_matches_per_image_calls():
+    pred, ans = _fixture()
+    pred_batch = torch.stack((torch.as_tensor(pred), torch.as_tensor(np.roll(pred, 2, axis=1))))[:, None].cuda()
+    ans_batch = torch.stack((torch.as_tensor(ans), torch.as_tensor(np.roll(ans, 2, axis=1))))[:, None].cuda()
+
+    membrane_kwargs = dict(radius=2, min_th=20, max_th=240, step_th=20, min_area=0, max_area=30, step_area=2)
+    actual_membrane = vitlib_fast.evaluate_membrane_prediction_range(pred_batch, ans_batch, **membrane_kwargs)
+    expected_membrane = [
+        vitlib_fast.evaluate_membrane_prediction_range(pred_batch[i, 0], ans_batch[i, 0], **membrane_kwargs)
+        for i in range(2)
+    ]
+    for actual, expected in zip(actual_membrane, expected_membrane, strict=True):
+        np.testing.assert_array_equal(actual, expected)
+
+    map_kwargs = dict(threshold=110, del_area=2, radius=2, eval_size=16, map_step=3)
+    actual_map = vitlib_fast.evaluate_membrane_prediction_map(pred_batch, ans_batch, **map_kwargs)
+    expected_map = np.stack([
+        vitlib_fast.evaluate_membrane_prediction_map(pred_batch[i, 0], ans_batch[i, 0], **map_kwargs)
+        for i in range(2)
+    ])
+    np.testing.assert_array_equal(actual_map, expected_map)
+
+    nuclear_kwargs = dict(min_th=30, max_th=240, step_th=10, min_area=0, max_area=40, step_area=2)
+    actual_nuclear = vitlib_fast.evaluate_nuclear_prediction_range(pred_batch, ans_batch, **nuclear_kwargs)
+    expected_nuclear = [
+        vitlib_fast.evaluate_nuclear_prediction_range(pred_batch[i, 0], ans_batch[i, 0], **nuclear_kwargs)
+        for i in range(2)
+    ]
+    for actual, expected in zip(actual_nuclear, expected_nuclear, strict=True):
+        np.testing.assert_array_equal(actual, expected)
+
+
+def test_strided_torch_cuda_view_is_handled_safely():
+    pred, ans = _fixture()
+    pred_tensor = torch.as_tensor(pred, device="cuda").T
+    ans_tensor = torch.as_tensor(ans, device="cuda").T
+    assert not pred_tensor.is_contiguous()
+    kwargs = dict(radius=2, min_th=20, max_th=240, step_th=20, min_area=0, max_area=30, step_area=2)
+    expected = VitLib.evaluate_membrane_prediction_range(
+        np.ascontiguousarray(pred.T), np.ascontiguousarray(ans.T), **kwargs
+    )
+    actual = vitlib_fast.evaluate_membrane_prediction_range(pred_tensor, ans_tensor, **kwargs)
+    np.testing.assert_array_equal(actual[:, [0, 1, 5, 6, 7]], expected[:, [0, 1, 5, 6, 7]])
+    np.testing.assert_allclose(actual[:, 2:5], expected[:, 2:5], atol=2e-7, rtol=2e-6)

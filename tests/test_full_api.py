@@ -141,3 +141,66 @@ def test_async_evaluator_is_bounded_and_returns_result():
         actual = future.result(timeout=5)
     expected = vitlib_fast.evaluate_membrane_prediction(pred, ans, threshold=90, del_area=2)
     assert actual == expected
+
+
+def test_batched_target_entry_points_match_image_loop():
+    ans = _binary_fixture()
+    pred = cv2.GaussianBlur(ans, (5, 5), 0)
+    pred_batch = np.stack((pred, np.roll(pred, 2, axis=1)))[:, None]
+    ans_batch = np.stack((ans, np.roll(ans, 2, axis=1)))
+
+    membrane_kwargs = dict(radius=2, min_th=60, max_th=230, step_th=5, min_area=0, max_area=40, step_area=2)
+    expected_membrane = [
+        vitlib_fast.evaluate_membrane_prediction_range(pred_batch[i, 0], ans_batch[i], **membrane_kwargs)
+        for i in range(2)
+    ]
+    actual_membrane = vitlib_fast.evaluate_membrane_prediction_range(pred_batch, ans_batch, **membrane_kwargs)
+    assert isinstance(actual_membrane, list)
+    for actual, expected in zip(actual_membrane, expected_membrane, strict=True):
+        np.testing.assert_array_equal(actual, expected)
+
+    map_kwargs = dict(threshold=90, del_area=2, radius=2, eval_size=16, map_step=3)
+    expected_map = np.stack([
+        vitlib_fast.evaluate_membrane_prediction_map(pred_batch[i, 0], ans_batch[i], **map_kwargs)
+        for i in range(2)
+    ])
+    np.testing.assert_array_equal(
+        vitlib_fast.evaluate_membrane_prediction_map(pred_batch, ans_batch, **map_kwargs),
+        expected_map,
+    )
+
+    nuclear_kwargs = dict(min_th=60, max_th=230, step_th=5, min_area=0, max_area=40, step_area=2)
+    expected_nuclear = [
+        vitlib_fast.evaluate_nuclear_prediction_range(pred_batch[i, 0], ans_batch[i], **nuclear_kwargs)
+        for i in range(2)
+    ]
+    actual_nuclear = vitlib_fast.evaluate_nuclear_prediction_range(pred_batch, ans_batch, **nuclear_kwargs)
+    for actual, expected in zip(actual_nuclear, expected_nuclear, strict=True):
+        np.testing.assert_array_equal(actual, expected)
+
+
+def test_batched_auxiliary_image_operations_match_image_loop():
+    image = _binary_fixture()
+    batch = np.stack((image, np.roll(image, 3, axis=0)))[:, None]
+    np.testing.assert_array_equal(
+        vitlib_fast.NWG(batch),
+        np.stack([vitlib_fast.NWG(batch[i, 0]) for i in range(2)]),
+    )
+    binary = batch // 255
+    np.testing.assert_array_equal(
+        vitlib_fast.modify_line_width(binary, 2),
+        np.stack([vitlib_fast.modify_line_width(binary[i, 0], 2) for i in range(2)]),
+    )
+    np.testing.assert_array_equal(
+        vitlib_fast.small_area_reduction(binary, 5),
+        np.stack([vitlib_fast.small_area_reduction(binary[i, 0], 5) for i in range(2)]),
+    )
+
+
+def test_batched_input_rejects_multichannel_tensor():
+    image = _binary_fixture()
+    with pytest.raises(ValueError, match="one channel"):
+        vitlib_fast.evaluate_membrane_prediction_range(
+            np.zeros((2, 3, *image.shape), dtype=np.uint8),
+            np.zeros((2, *image.shape), dtype=np.uint8),
+        )

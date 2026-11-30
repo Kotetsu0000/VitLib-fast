@@ -25,10 +25,14 @@ def _cp():
 def _as_cuda(value):
     cp = _cp()
     if isinstance(value, cp.ndarray):
-        return value.astype(cp.uint8, copy=False)
-    if value.__class__.__module__.split(".", 1)[0] == "torch":
-        return cp.from_dlpack(value.detach()).astype(cp.uint8, copy=False)
-    return cp.asarray(value, dtype=cp.uint8)
+        array = value.astype(cp.uint8, copy=False)
+    elif value.__class__.__module__.split(".", 1)[0] == "torch":
+        array = cp.from_dlpack(value.detach()).astype(cp.uint8, copy=False)
+    else:
+        array = cp.asarray(value, dtype=cp.uint8)
+    # Raw kernels use flat C-order addressing. Contiguous tensors remain
+    # zero-copy; unusual strided views get one bounded device-side copy.
+    return cp.ascontiguousarray(array)
 
 
 def _as_cpu(value) -> np.ndarray:
@@ -88,6 +92,20 @@ def _release_private_pools(function):
     return wrapped
 
 
+def _return_like(result, source):
+    """Copy a private-pool CUDA result into the source framework allocator."""
+    cp = _cp()
+    result = result.astype(cp.uint8, copy=False)
+    if source.__class__.__module__.split(".", 1)[0] == "torch":
+        import torch
+
+        output = torch.empty(tuple(result.shape), dtype=torch.uint8, device=source.device)
+        output.copy_(torch.from_dlpack(result))
+        return output
+    with cp.cuda.using_allocator(cp.get_default_memory_pool().malloc):
+        return result.copy()
+
+
 _NWG_STEP = r'''
 extern "C" __global__ void nwg_step(
     const unsigned char* src, unsigned char* dst, int h, int w,
@@ -135,6 +153,42 @@ def _nwg(binary, symmetric: bool):
         src, dst = dst, src
         if int(removed.get()[0]) == 0:
             return src[1:-1, 1:-1]
+
+
+@_release_private_pools
+def nwg(img, symmetric: bool = False):
+    with _private_pool(_workspace_bytes(img, 16)) as cp:
+        src = _as_cuda(img)
+        if src.ndim != 2:
+            raise ValueError("img must be a 2-D image")
+        result = _nwg(src // cp.uint8(255), bool(symmetric)) * cp.uint8(255)
+        return _return_like(result, img)
+
+
+@_release_private_pools
+def modify_line_width(img, radius: int = 1):
+    with _private_pool(_workspace_bytes(img, 32)) as cp:
+        from cupyx.scipy import ndimage
+
+        src = _as_cuda(img)
+        if src.ndim != 2:
+            raise ValueError("img must be a 2-D image")
+        result = ndimage.binary_dilation(src != 0, structure=_disk(int(radius))).astype(cp.uint8)
+        return _return_like(result, img)
+
+
+@_release_private_pools
+def small_area_reduction(img, area_th: int = 100):
+    with _private_pool(_workspace_bytes(img, 48)) as cp:
+        from cupyx.scipy import ndimage
+
+        src = _as_cuda(img)
+        if src.ndim != 2:
+            raise ValueError("img must be a 2-D image")
+        labels, count = ndimage.label(src != 0, structure=cp.ones((3, 3), dtype=cp.uint8))
+        areas = cp.bincount(labels.ravel(), minlength=int(count) + 1)
+        result = ((labels != 0) & (areas[labels] > int(area_th))).astype(cp.uint8)
+        return _return_like(result, img)
 
 
 def _disk(radius: int):

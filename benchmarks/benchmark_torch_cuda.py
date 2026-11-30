@@ -106,6 +106,17 @@ def main() -> None:
             "cuda_over_cpu": cpu_seconds / cuda_seconds,
             "sampled_cuda_workspace_mib": _peak_workspace(function, gpu_args, kwargs) / (1024 * 1024),
         }
+    binary_cpu = ((membrane_pred > 127) * 255).astype(np.uint8)
+    binary_gpu = torch.as_tensor(binary_cpu, device="cuda")
+    vitlib_fast.NWG(binary_gpu)
+    nwg_cpu_seconds = _median(vitlib_fast.NWG, (binary_cpu,), {}, args.repeat, False)
+    nwg_cuda_seconds = _median(vitlib_fast.NWG, (binary_gpu,), {}, args.repeat, True)
+    report["nwg"] = {
+        "cpu_seconds": nwg_cpu_seconds,
+        "torch_cuda_seconds": nwg_cuda_seconds,
+        "cuda_over_cpu": nwg_cpu_seconds / nwg_cuda_seconds,
+        "sampled_cuda_workspace_mib": _peak_workspace(vitlib_fast.NWG, (binary_gpu,), {}) / (1024 * 1024),
+    }
     report["shape"] = list(membrane_pred.shape)
     report["torch"] = torch.__version__
     report["torch_cuda"] = torch.version.cuda

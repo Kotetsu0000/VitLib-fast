@@ -5,6 +5,10 @@ build/
 dist/
 wheels/
 *.egg-info
+site/
+.cache/
+.pytest_cache/
+.hypothesis/
 
 # Virtual environments
 .venv

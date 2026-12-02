@@ -17,6 +17,11 @@ dependencies = [
   "opencv-python-headless>=4.10",
 ]
 
+[project.urls]
+Documentation = "https://kotetsu0000.github.io/VitLib-fast/"
+Repository = "https://github.com/Kotetsu0000/VitLib-fast"
+Issues = "https://github.com/Kotetsu0000/VitLib-fast/issues"
+
 [project.optional-dependencies]
 test = [
   "hypothesis>=6.100",
@@ -24,6 +29,11 @@ test = [
 ]
 cuda = [
     "cupy-cuda12x>=14.2.0",
+]
+docs = [
+    "mkdocstrings-python>=2.0.11",
+    "pybind11-stubgen>=3.0",
+    "zensical>=0.0.66",
 ]
 
 [tool.scikit-build]
@@ -38,6 +48,12 @@ markers = [
   "cuda: requires an accessible NVIDIA CUDA device",
   "performance: compares wall time against the GitHub VitLib reference",
 ]
+
+[tool.cibuildwheel]
+build = "cp3{11,12,13,14}-*"
+skip = ["*-win32", "*-manylinux_i686", "*-musllinux_*", "cp3??t-*"]
+test-command = "python {project}/tests/wheel_smoke.py"
+environment = { CMAKE_ARGS = "-DVITLIB_FAST_PORTABLE=ON" }
 
 [tool.uv.sources]
 vitlib = { git = "https://github.com/Kotetsu0000/VitLib.git" }

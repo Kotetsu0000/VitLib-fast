@@ -175,7 +175,32 @@ py::array_t<double> nuclear_eval(py::array_t<I32,py::array::c_style|py::array::f
     return result;
 }
 }
-PYBIND11_MODULE(_native,m){m.doc()="Native kernels for vitlib-fast";m.def("nwg",&nwg_py,py::arg("img"),py::arg("symmetric")=false);m.def("dilate_disk",&dilate_py,py::arg("img"),py::arg("radius")=1);m.def("membrane_range",&membrane_range);m.def("membrane_map",&membrane_map);m.def("nuclear_eval",&nuclear_eval);m.def("planned_workers",[](int height,int width,int tasks){return memory_bounded_workers(static_cast<std::size_t>(height)*width,tasks);});m.attr("openmp")=
+PYBIND11_MODULE(_native,m){
+    m.doc()="Native implementation details for vitlib-fast.";
+    m.def("nwg",&nwg_py,py::arg("img"),py::arg("symmetric")=false,
+          "Apply NWG thinning to one uint8 binary image.");
+    m.def("dilate_disk",&dilate_py,py::arg("img"),py::arg("radius")=1,
+          "Dilate a binary image with an integer-radius disk.");
+    m.def("membrane_range",&membrane_range,
+          py::arg("pred_img"),py::arg("ans_img"),py::arg("radius"),
+          py::arg("thresholds"),py::arg("min_area"),py::arg("max_area"),
+          py::arg("step_area"),py::arg("symmetric"),
+          "Evaluate membrane metrics for threshold and area candidates.");
+    m.def("membrane_map",&membrane_map,
+          py::arg("pred_img"),py::arg("ans_img"),py::arg("threshold"),
+          py::arg("del_area"),py::arg("symmetric"),py::arg("radius"),
+          py::arg("eval_size"),py::arg("map_step"),
+          "Create a dense membrane F-measure map.");
+    m.def("nuclear_eval",&nuclear_eval,
+          py::arg("pred_labels"),py::arg("pred_stats"),py::arg("pred_centroids"),
+          py::arg("areas"),py::arg("care_labels"),py::arg("care_stats"),
+          py::arg("care_centroids"),py::arg("no_labels"),
+          py::arg("no_centroids"),py::arg("mode"),py::arg("distance"),
+          "Evaluate labeled nuclear components for a set of area thresholds.");
+    m.def("planned_workers",[](int height,int width,int tasks){return memory_bounded_workers(static_cast<std::size_t>(height)*width,tasks);},
+          py::arg("height"),py::arg("width"),py::arg("tasks"),
+          "Return the memory-bounded native worker count.");
+    m.attr("openmp")=
 #ifdef VITLIB_FAST_OPENMP
 true;
 #else

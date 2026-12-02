@@ -170,10 +170,16 @@ def _thresholds(image: np.ndarray, min_th: int, max_th: int, step_th: int, otsu:
 
 
 def small_area_reduction_nofix(img: np.ndarray, area_th: int = 100) -> np.ndarray:
+    """Compatibility alias of :func:`small_area_reduction`."""
     return small_area_reduction(img, area_th)
 
 
 def small_area_reduction(img: np.ndarray, area_th: int = 100) -> np.ndarray:
+    """Remove 8-connected foreground components whose area is at most ``area_th``.
+
+    CUDA inputs stay on their source device. Batched inputs may be shaped
+    ``[N,H,W]`` or ``[N,1,H,W]``.
+    """
     batch = _batch_view(img, "img")
     if batch is not None:
         return _stack_images([small_area_reduction(batch[i], area_th) for i in range(len(batch))])
@@ -193,6 +199,7 @@ def small_area_reduction(img: np.ndarray, area_th: int = 100) -> np.ndarray:
 def detect_deleted_area_candidates(
     img: np.ndarray, min_area: int = 0, max_area: int | None = None
 ) -> np.ndarray:
+    """Return sorted component areas eligible as deletion thresholds."""
     src = _image(img, "img")
     stats = cv2.connectedComponentsWithStats(src)[2][:, cv2.CC_STAT_AREA].copy()
     stats[0] = 0
@@ -202,12 +209,20 @@ def detect_deleted_area_candidates(
 
 
 def extract_threshold_values(img: np.ndarray, min_th: int = 0, max_th: int = 255) -> np.ndarray:
+    """Extract VitLib-compatible threshold candidates from nonzero intensities."""
     src = _image(img, "img")
     values = np.unique(src[src != 0]) - np.uint8(1)
     return values[(values >= min_th) & (values < max_th)]
 
 
 def NWG(img: np.ndarray, symmetric: bool = False, multithread: bool = True) -> np.ndarray:
+    """Apply NWG thinning to a binary image or batch.
+
+    Input pixels follow VitLib's ``0``/``255`` convention. CUDA PyTorch and
+    CuPy inputs are evaluated on-device and returned in the same framework.
+    ``multithread`` is retained for source compatibility; scheduling is chosen
+    automatically by the native backend.
+    """
     del multithread  # Native scheduling is selected from image size and memory budget.
     batch = _batch_view(img, "img")
     if batch is not None:
@@ -223,10 +238,12 @@ def NWG(img: np.ndarray, symmetric: bool = False, multithread: bool = True) -> n
 
 
 def NWG_nofix(img: np.ndarray, symmetric: bool = False) -> np.ndarray:
+    """Compatibility alias of :func:`NWG`."""
     return NWG(img, symmetric=symmetric)
 
 
 def modify_line_width(img: np.ndarray, radius: int = 1) -> np.ndarray:
+    """Dilate a ``0``/``1`` binary image with an integer-radius disk."""
     batch = _batch_view(img, "img")
     if batch is not None:
         return _stack_images([modify_line_width(batch[i], radius) for i in range(len(batch))])
@@ -265,6 +282,7 @@ def evaluate_membrane_prediction(
     radius: int = 3,
     otsu: bool = False,
 ) -> dict:
+    """Evaluate one membrane prediction at one threshold and deletion area."""
     pred = _image(pred_img, "pred_img")
     ans = _image(ans_img, "ans_img")
     if otsu:
@@ -285,6 +303,7 @@ def evaluate_membrane_prediction_nwg(
     del_area: int = 100,
     radius: int = 3,
 ) -> dict:
+    """Evaluate membrane metrics from images already thinned by NWG."""
     result = _membrane_metrics(
         _image(pred_img_th_nwg, "pred_img_th_nwg"),
         _image(ans_img_th_nwg, "ans_img_th_nwg"),
@@ -309,6 +328,13 @@ def evaluate_membrane_prediction_range(
     otsu: bool = False,
     verbose: bool = False,
 ) -> np.ndarray:
+    """Evaluate membrane metrics over threshold and component-area candidates.
+
+    A single image returns an ``[K,8]`` float64 array with columns
+    ``threshold, del_area, precision, recall, fmeasure, membrane_length,
+    tip_length, miss_length``. A batch returns one such array per image because
+    ``K`` may differ. CUDA batches are processed sequentially to bound VRAM.
+    """
     batch = _batch_pair(pred_img, ans_img)
     if batch is not None:
         pred_batch, ans_batch, broadcast_answer = batch
@@ -358,6 +384,11 @@ def evaluate_membrane_prediction_map(
     eval_size: int = 256,
     map_step: int = 1,
 ) -> np.ndarray:
+    """Create a dense map of local membrane F-measures.
+
+    Batched inputs return ``[N,H,W]`` on the host. The potentially large map
+    result is float64 for VitLib compatibility.
+    """
     batch = _batch_pair(pred_img, ans_img)
     if batch is not None:
         pred_batch, ans_batch, broadcast_answer = batch
@@ -395,6 +426,7 @@ def evaluate_membrane_prediction_map(
 
 
 def calc_contour_areas(img: np.ndarray) -> np.ndarray:
+    """Return OpenCV contour areas as float32 values."""
     src = _image(img, "img")
     contours = cv2.findContours(src, cv2.RETR_TREE, cv2.CHAIN_APPROX_NONE)[0]
     return np.asarray([cv2.contourArea(contour) for contour in contours], dtype=np.float32)
@@ -403,6 +435,7 @@ def calc_contour_areas(img: np.ndarray) -> np.ndarray:
 def calc_standard_nuclear_area(
     ans_img: np.ndarray, lower_ratio: float = 17, higher_ratio: float = 0
 ) -> float:
+    """Estimate the representative nuclear area after trimming area tails."""
     if lower_ratio + higher_ratio < 0 or lower_ratio + higher_ratio > 100:
         raise ValueError("lower_ratio + higher_ratio must be in the range of 0-100")
     ans = _image(ans_img, "ans_img")
@@ -422,6 +455,7 @@ def make_nuclear_evaluate_images(
     lower_ratio: float = 17,
     higher_ratio: float = 0,
 ) -> dict[str, np.ndarray]:
+    """Build the colored, care, and no-care reference images used for evaluation."""
     ans = _image(ans_img, "ans_img")
     if len(np.unique(ans)) not in (1, 2):
         warnings.warn("ans_imgは二値画像ではありません。閾値127で二値化を行います。", UserWarning)
@@ -448,6 +482,7 @@ def make_nuclear_evaluate_images(
 
 
 def euclidean_distance(ext_centroid, ans_centroids) -> np.ndarray:
+    """Return the closest centroid index and Euclidean distance."""
     ext = np.asarray(ext_centroid, dtype=np.float64)
     answers = np.asarray(ans_centroids, dtype=np.float64)
     best = np.float32(np.finfo(np.float32).max)
@@ -499,6 +534,7 @@ def evaluate_nuclear_prediction(
     eval_mode: Literal["inclusion", "proximity", "iou"] = "inclusion",
     distance: int = 5,
 ) -> dict:
+    """Evaluate one nuclear prediction using inclusion, proximity, or IoU."""
     pred = _image(pred_img, "pred_img")
     ans = _image(ans_img, "ans_img")
     if pred.shape != ans.shape:
@@ -552,6 +588,13 @@ def evaluate_nuclear_prediction_range(
     otsu: bool = False,
     verbose: bool = False,
 ) -> np.ndarray:
+    """Evaluate nuclear metrics over threshold and component-area candidates.
+
+    A single image returns an ``[K,8]`` array. For inclusion and proximity the
+    columns are ``threshold, del_area, precision, recall, fmeasure,
+    correct_num, conformity_bottom, care_num``. IoU uses its compatible VitLib
+    layout. A batch returns one array per image.
+    """
     batch = _batch_pair(pred_img, ans_img)
     if batch is not None:
         pred_batch, ans_batch, broadcast_answer = batch
@@ -615,6 +658,7 @@ def evaluate_nuclear_prediction_range(
 
 
 def backend_info() -> dict[str, object]:
+    """Return native/OpenMP/CUDA capability information for diagnostics."""
     return {
         "backend": "native-cpp",
         "openmp": bool(_native.openmp),

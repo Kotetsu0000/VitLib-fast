@@ -1,39 +1,142 @@
 # VitLib-fast
 
-`VitLib-fast` accelerates VitLib's three expensive evaluation entry points with
-pybind11/C++, native CPU code, and OpenMP where useful.
+[![GitHub Release](https://img.shields.io/github/v/release/Kotetsu0000/VitLib-fast?display_name=tag&sort=semver&logo=github)](https://github.com/Kotetsu0000/VitLib-fast/releases/latest)
+[![Python](https://img.shields.io/badge/Python-3.11--3.14-3776AB?logo=python&logoColor=white)](https://github.com/Kotetsu0000/VitLib-fast#supported-environments)
+[![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-555555)](https://github.com/Kotetsu0000/VitLib-fast#supported-environments)
+[![CPU](https://img.shields.io/badge/CPU-C%2B%2B20%20%7C%20OpenMP-00599C?logo=cplusplus&logoColor=white)](https://github.com/Kotetsu0000/VitLib-fast/blob/master/docs/performance.md)
+[![CUDA](https://img.shields.io/badge/CUDA-optional-76B900?logo=nvidia&logoColor=white)](https://github.com/Kotetsu0000/VitLib-fast/blob/master/docs/guides/pytorch.md)
+[![Documentation](https://img.shields.io/badge/docs-Zensical-526CFE)](https://kotetsu0000.github.io/VitLib-fast/)
 
-- `evaluate_membrane_prediction_range`
-- `evaluate_membrane_prediction_map`
-- `evaluate_nuclear_prediction_range`
+VitLib-fast is a result-compatible, high-performance implementation of
+[VitLib](https://github.com/Kotetsu0000/VitLib)'s cell membrane and cell nucleus
+evaluation routines. It is designed to evaluate segmentation predictions
+directly inside a training loop, without first writing evaluation images to
+disk.
 
-All non-`old` VitLib APIs from `common`, `membrane`, `nucleus`, and
-`image_processing` are available from `vitlib_fast`; `file_utils` is
-intentionally excluded. PyTorch tensors are accepted without creating image
-files. The three range/map entry points dispatch CUDA tensors directly to the
-optional fused CUDA backend; CPU fallback remains available for constrained
-VRAM and for workloads where it benchmarks faster.
+The main evaluation paths use C++20 and OpenMP on CPU, with optional CUDA
+kernels for GPU-resident PyTorch tensors and CuPy arrays. The library also
+provides bounded-memory batching and asynchronous CPU evaluation for workloads
+where the GPU should remain dedicated to model training.
 
-Install the optional CUDA backend with `uv sync --extra cuda`. CUDA/CuPy and
-PyTorch CUDA tensors are consumed through DLPack. If GPU memory cannot preserve
-`VITLIB_FAST_CUDA_MIN_FREE_MB` (512 MiB by default) in addition to a
-conservative operation-specific workspace estimate, evaluation falls back to
-CPU. `AsyncEvaluator` provides a bounded pinned-memory queue for overlapping
-CPU evaluation with the next training epoch.
+## Highlights
 
-Inputs retain VitLib's grayscale contract: prediction and answer values are
-interpreted as `uint8` in the 0--255 range. Convert a probability tensor once
-on the device before evaluation; a CUDA `uint8` tensor is then shared with
-CuPy without a device-to-host copy:
+- Accelerates the three expensive VitLib entry points:
+  `evaluate_membrane_prediction_range`,
+  `evaluate_membrane_prediction_map`, and
+  `evaluate_nuclear_prediction_range`.
+- Preserves VitLib's integer metric counts exactly. Only insignificant
+  floating-point differences caused by calculation order are accepted.
+- Accepts NumPy arrays, CPU tensors, PyTorch CUDA tensors, and CuPy arrays.
+- Accepts individual images and `[N,H,W]` or `[N,1,H,W]` batches.
+- Shares CUDA PyTorch tensors with CuPy through DLPack when possible.
+- Bounds CPU working memory, CUDA workspace, and asynchronous queue depth.
+- Includes every non-`old` API from VitLib's `common`, `membrane`, `nucleus`,
+  and `image_processing` modules. `file_utils.py` is intentionally excluded.
+- Ships type information through `py.typed` and a generated pybind11 stub.
+
+## Supported environments
+
+| Component | Supported configuration |
+|---|---|
+| Python | CPython 3.11, 3.12, 3.13, and 3.14 |
+| Linux | x86_64 and aarch64 manylinux wheels |
+| Windows | x86_64 wheels |
+| macOS | Intel x86_64 and Apple Silicon arm64 wheels |
+| CPU backend | C++20, with OpenMP when available |
+| CUDA backend | Optional CuPy backend; PyTorch itself remains user-managed |
+| Vulkan | Not provided |
+
+CUDA is optional. The same VitLib-fast wheel works as a CPU-only installation
+or with the `cuda` extra installed.
+
+## Installation
+
+VitLib-fast is distributed through GitHub Releases, not PyPI. A stable flat
+wheel index allows `uv` to select the correct Python ABI, operating system, and
+CPU architecture automatically:
+
+```bash
+uv add \
+  --find-links https://github.com/Kotetsu0000/VitLib-fast/releases/latest/download/vitlib-fast-wheels.html \
+  vitlib-fast
+```
+
+Install the optional CUDA dependencies with:
+
+```bash
+uv add \
+  --find-links https://github.com/Kotetsu0000/VitLib-fast/releases/latest/download/vitlib-fast-wheels.html \
+  "vitlib-fast[cuda]"
+```
+
+While the repository is private, use an authenticated GitHub CLI session:
+
+```bash
+gh release download \
+  --repo Kotetsu0000/VitLib-fast \
+  --pattern "*.whl" \
+  --dir ./vitlib-fast-wheels
+uv add --find-links ./vitlib-fast-wheels vitlib-fast
+```
+
+For an unsupported platform, a stable source archive is available. Building it
+locally requires a C++ compiler:
+
+```bash
+uv add "vitlib-fast @ https://github.com/Kotetsu0000/VitLib-fast/releases/latest/download/vitlib-fast-latest.tar.gz"
+```
+
+See the [installation guide](docs/installation.md) for release refresh and
+private-repository details.
+
+## Quick start
+
+VitLib-compatible images are two-dimensional `uint8` grayscale arrays in the
+0–255 range. The example below searches membrane thresholds and component-area
+filters:
+
+```python
+import numpy as np
+import vitlib_fast as vf
+
+prediction = np.asarray(prediction_image, dtype=np.uint8)
+answer = np.asarray(answer_image, dtype=np.uint8)
+
+rows = vf.evaluate_membrane_prediction_range(
+    prediction,
+    answer,
+    radius=3,
+    min_th=127,
+    max_th=255,
+    step_th=5,
+    min_area=0,
+    max_area=100,
+    step_area=5,
+)
+
+# Columns: threshold, del_area, precision, recall, fmeasure,
+#          membrane_length, tip_length, miss_length
+best = rows[np.argmax(rows[:, 4])]
+```
+
+### PyTorch CUDA tensors and batches
+
+Model output can remain on the GPU. Convert probabilities to the required
+0–255 `uint8` representation once on-device:
 
 ```python
 import torch
-import vitlib_fast
+import vitlib_fast as vf
 
-prediction_u8 = prediction.sigmoid().mul(255).to(dtype=torch.uint8)
-rows = vitlib_fast.evaluate_membrane_prediction_range(
-    prediction_u8[0, 0],
-    answer_u8[0, 0],
+# logits: [N,1,H,W]
+prediction_u8 = logits.sigmoid().mul(255).to(dtype=torch.uint8)
+
+# This example assumes the target is already encoded as 0 or 255.
+answer_u8 = target.to(device=prediction_u8.device, dtype=torch.uint8)
+
+rows_per_image = vf.evaluate_membrane_prediction_range(
+    prediction_u8,
+    answer_u8,
     radius=3,
     min_th=127,
     max_th=255,
@@ -44,72 +147,161 @@ rows = vitlib_fast.evaluate_membrane_prediction_range(
 )
 ```
 
-The same calls accept `[N,H,W]` and single-channel `[N,1,H,W]` batches. Range
-evaluators return one result array per image because candidate counts can
-differ; map evaluation returns an `[N,H,W]` NumPy array. Images are evaluated
-sequentially while remaining resident on the GPU, so workspace does not grow
-with batch size. Be aware that a 24×1200×1600 float64 map result itself occupies
-about 352 MiB on the host.
+Range evaluators return a list of `[K,8]` NumPy arrays for a batch because the
+number of candidates can differ per image. Membrane map evaluation returns an
+`[N,H,W]` NumPy `float64` array. CUDA implementations of `NWG`,
+`modify_line_width`, and `small_area_reduction` return data in the source
+framework instead of copying it to NumPy.
 
-`NWG`, `NWG_nofix`, `modify_line_width`, and `small_area_reduction` also accept
-CUDA tensors and batches. Their CUDA results stay in the source framework
-(PyTorch or CuPy) instead of being copied to NumPy.
+## Backends and API coverage
 
-When preserving VRAM or leaving the GPU entirely to training is preferable,
-stage the same tensor into a bounded pinned-memory queue. Submission applies
-backpressure at `max_pending`, so delayed evaluation cannot grow host memory
-without bound:
+| Operation | Native CPU | CUDA | Batched |
+|---|:---:|:---:|:---:|
+| `evaluate_membrane_prediction_range` | Yes | Yes | Yes |
+| `evaluate_membrane_prediction_map` | Yes | Yes | Yes |
+| `evaluate_nuclear_prediction_range` | Yes | Yes | Yes |
+| `NWG` / `NWG_nofix` | Yes | Yes | Yes |
+| `modify_line_width` | Yes | Yes | Yes |
+| `small_area_reduction` | Yes | Yes | Yes |
+| Remaining non-`old` VitLib APIs | Yes | Not applicable | Function-dependent |
+
+NumPy arrays and CPU tensors use the native CPU implementation. A CUDA tensor
+or CuPy array selects CUDA for the accelerated operations when the CUDA extra
+is available and enough VRAM remains. Otherwise, evaluation falls back to the
+compatible CPU path.
+
+Inspect the active capabilities with:
 
 ```python
-with vitlib_fast.AsyncEvaluator(max_workers=1, max_pending=2) as evaluator:
+import vitlib_fast as vf
+
+print(vf.backend_info())
+```
+
+The complete API is grouped into:
+
+- [Common processing and NWG](docs/api/common.md)
+- [Cell membrane evaluation](docs/api/membrane.md)
+- [Cell nucleus evaluation](docs/api/nucleus.md)
+- [Image processing and augmentation](docs/api/image_processing.md)
+- [Asynchronous evaluation](docs/api/async.md)
+
+## Memory behavior
+
+VitLib-fast processes batched images sequentially, so CUDA workspace does not
+grow in proportion to batch size. Result arrays still occupy their full host
+memory: a `24 × 1200 × 1600` membrane map in `float64` is approximately
+352 MiB.
+
+| Environment variable | Default | Purpose |
+|---|---:|---|
+| `VITLIB_FAST_BACKEND` | `auto` | Set to `cpu` to disable CUDA dispatch |
+| `VITLIB_FAST_MEMORY_BUDGET_MB` | 512 MiB | Limits aggregate native worker workspace |
+| `VITLIB_FAST_CUDA_MIN_FREE_MB` | 512 MiB | VRAM reserve preserved before CUDA evaluation |
+
+`AsyncEvaluator` can overlap CPU evaluation with the next training epoch. Its
+bounded queue applies backpressure instead of allowing pinned host memory to
+grow without limit:
+
+```python
+with vf.AsyncEvaluator(max_workers=1, max_pending=2) as evaluator:
     future = evaluator.submit(
-        vitlib_fast.evaluate_nuclear_prediction_range,
-        prediction_u8[0, 0],
-        answer_u8[0, 0],
+        vf.evaluate_nuclear_prediction_range,
+        prediction_u8,
+        answer_u8,
         min_th=127,
         max_th=255,
         step_th=5,
+        min_area=0,
+        max_area=None,
+        step_area=5,
+        eval_mode="inclusion",
     )
-    # Continue training; collect future.result() before its score is needed.
+    # Continue training here.
+    rows_per_image = future.result()
 ```
 
-Set `VITLIB_FAST_BACKEND=cpu` to force the CPU path. The native worker budget
-is controlled by `VITLIB_FAST_MEMORY_BUDGET_MB`; the CUDA safety reserve is
-controlled by `VITLIB_FAST_CUDA_MIN_FREE_MB`.
+## Compatibility guarantees
 
-The unrestricted build uses `-O3 -march=native` and link-time optimization.
-Range evaluation labels each threshold only once, and processes one threshold
-at a time instead of retaining every derived image. Peak working memory is
-therefore bounded by a small number of image-sized buffers, rather than by the
-number of parameter combinations. Map evaluation uses integral images and a
-2-D difference array.
+Compatibility and property-based tests compare VitLib-fast against VitLib
+installed directly from its GitHub repository.
+
+- Integer outputs such as `membrane_length`, `tip_length`, `miss_length`, and
+  nucleus counts must match exactly.
+- Floating-point metrics may differ only by normal floating-point calculation
+  order.
+- Threshold, component-area, and output ordering follow VitLib behavior.
+- VitLib is a development and test dependency only; it is not included in
+  VitLib-fast wheels.
+
+VitLib-fast is API-compatible with the covered functions, but it is not a full
+package-level replacement because `old` modules and `file_utils.py` are not
+included.
+
+## Performance
+
+The following warmed medians were measured on an Intel Core i7-12700T and an
+NVIDIA GeForce RTX 5070 Ti using a GPU-resident 1600×1200 PyTorch `uint8`
+fixture. Results depend on image content, candidate counts, and concurrent
+training load.
+
+| Operation | Native CPU | CUDA | CUDA / CPU | Sampled CUDA workspace |
+|---|---:|---:|---:|---:|
+| Membrane range | 64.64 ms | 11.50 ms | 5.62× | 70 MiB |
+| Membrane map | 60.45 ms | 7.27 ms | 8.32× | 282 MiB |
+| Nuclear range | 32.94 ms | 39.38 ms | 0.84× | 50 MiB |
+| NWG | 6.88 ms | 0.76 ms | 9.00× | 6 MiB |
+
+Nuclear range was faster on CPU in this environment. Use CUDA when freeing CPU
+resources is more important, or use `AsyncEvaluator` when the GPU should remain
+focused on training. The first CUDA call also includes NVRTC/JIT setup and is
+not represented by these warmed values.
+
+See [performance and memory](docs/performance.md) for methodology, the
+1200-image workload estimate, and reproduction commands.
+
+## Documentation
+
+The full Japanese documentation is built with Zensical, mkdocstrings, and a
+generated pybind11 stub:
+
+- Published documentation: <https://kotetsu0000.github.io/VitLib-fast/>
+- [PyTorch, CUDA, and batch guide](docs/guides/pytorch.md)
+- [Membrane evaluation guide](docs/guides/membrane.md)
+- [Nucleus evaluation guide](docs/guides/nuclear.md)
+- [Release process](docs/release.md)
+
+Run the documentation locally:
 
 ```bash
-UV_CACHE_DIR=/tmp/vitlib-fast-uv-cache uv sync --extra test
-UV_CACHE_DIR=/tmp/vitlib-fast-uv-cache uv run pytest
-OMP_NUM_THREADS=4 UV_CACHE_DIR=/tmp/vitlib-fast-uv-cache uv run python benchmarks/benchmark.py
+uv sync --extra docs
+uv run --extra docs zensical serve
 ```
 
-The reference VitLib used by compatibility and performance tests is installed
-from <https://github.com/Kotetsu0000/VitLib.git> through uv.
+To expose the preview to other devices on the local network:
 
-`VITLIB_FAST_MEMORY_BUDGET_MB` controls the default 512 MiB budget used to
-limit concurrent native workers. Independent threshold results are emitted as
-small metric rows; threshold-sized work images are discarded immediately.
+```bash
+uv run --extra docs zensical serve --dev-addr 0.0.0.0:8000
+```
 
-On the development i7-12700T (`OMP_NUM_THREADS=4`, 256×256 synthetic fixture,
-2026-11-30), the reproducible benchmark measured 24.76× for membrane range,
-3.35× for membrane map, and 7.91× for nuclear range. Isolated one-pass process
-peak RSS was 75.3 MiB for VitLib-fast versus 245.5 MiB for VitLib.
+## Development
 
-On the RTX 5070 Ti with the 1600×1200 VitLib cell fixtures already resident as
-PyTorch CUDA tensors, steady-state CUDA speedups over this optimized CPU
-backend were 5.47× for membrane range and 8.34× for membrane map. Nuclear
-range was slower on CUDA (0.82×), so asynchronous CPU evaluation remains
-useful for that path. Sampled transient CUDA workspaces were 70 MiB, 282 MiB,
-and 50 MiB respectively, and the private pool is released after every call.
-The first call additionally pays CUDA module/JIT setup; the reported values
-are warmed medians over five calls.
+```bash
+uv sync --extra test --extra docs
+uv run pytest
+OMP_NUM_THREADS=4 uv run python benchmarks/benchmark.py
+```
 
-Standalone NWG on the same 1600×1200 fixture measured 0.76 ms on CUDA versus
-6.88 ms on the native CPU path (9.00×), with about 6 MiB of sampled workspace.
+CUDA tests and benchmarks require the optional extra and an accessible NVIDIA
+GPU:
+
+```bash
+uv sync --extra test --extra docs --extra cuda
+uv run pytest tests/test_cuda.py
+OMP_NUM_THREADS=4 uv run --extra cuda python benchmarks/benchmark_torch_cuda.py
+```
+
+Local builds use `-O3 -march=native` and link-time optimization when supported.
+Release wheels set `VITLIB_FAST_PORTABLE=ON` to avoid host-specific CPU
+instructions. See the [development guide](docs/development.md) for wheel and
+stub generation.

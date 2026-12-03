@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.metadata
 import warnings
 
 import cv2
@@ -8,6 +9,10 @@ import pytest
 
 import VitLib
 import vitlib_fast
+
+
+def test_public_version_matches_distribution_metadata():
+    assert vitlib_fast.__version__ == importlib.metadata.version("vitlib-fast")
 
 
 def _binary_fixture() -> np.ndarray:

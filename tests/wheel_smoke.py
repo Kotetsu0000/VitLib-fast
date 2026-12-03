@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import cv2
+import importlib.metadata
 import numpy as np
 
 import vitlib_fast
@@ -38,3 +39,4 @@ assert membrane.ndim == 2 and membrane.shape[1] == 8
 assert nuclear.ndim == 2 and nuclear.shape[1] == 8
 assert vitlib_fast.NWG(ans).shape == ans.shape
 assert isinstance(vitlib_fast.backend_info()["openmp"], bool)
+assert vitlib_fast.__version__ == importlib.metadata.version("vitlib-fast")

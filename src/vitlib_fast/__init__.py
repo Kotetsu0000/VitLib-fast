@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import os
 import warnings
+from importlib.metadata import PackageNotFoundError, version as distribution_version
 from typing import Literal
 
 import cv2
@@ -32,7 +33,13 @@ from .image_processing import (
     select_cut_image,
 )
 
+try:
+    __version__ = distribution_version("vitlib-fast")
+except PackageNotFoundError:
+    __version__ = "0+unknown"
+
 __all__ = [
+    "__version__",
     "AsyncEvaluator",
     "small_area_reduction_nofix",
     "small_area_reduction",

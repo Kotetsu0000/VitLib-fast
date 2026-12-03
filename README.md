@@ -240,22 +240,32 @@ included.
 
 ## Performance
 
-The following warmed medians were measured on an Intel Core i7-12700T and an
-NVIDIA GeForce RTX 5070 Ti using a GPU-resident 1600×1200 PyTorch `uint8`
-fixture. Results depend on image content, candidate counts, and concurrent
-training load.
+The following warmed three-run medians were measured on an Intel Core
+i7-12700T and NVIDIA GeForce RTX 5070 Ti using the bundled synthetic 1600×1200
+fixtures. CUDA inputs were GPU-resident PyTorch `uint8` tensors. Every row was
+checked against VitLib before it was timed; the membrane map used
+`eval_size=256, map_step=32` so that the reference implementation completes in
+a practical time.
 
-| Operation | Native CPU | CUDA | CUDA / CPU | Sampled CUDA workspace |
-|---|---:|---:|---:|---:|
-| Membrane range | 64.64 ms | 11.50 ms | 5.62× | 70 MiB |
-| Membrane map | 60.45 ms | 7.27 ms | 8.32× | 282 MiB |
-| Nuclear range | 32.94 ms | 39.38 ms | 0.84× | 50 MiB |
-| NWG | 6.88 ms | 0.76 ms | 9.00× | 6 MiB |
+| Operation | VitLib CPU | Fast CPU | Fast CUDA | CPU speedup | CUDA speedup | CUDA workspace |
+|---|---:|---:|---:|---:|---:|---:|
+| Membrane range | 1697.38 ms | 103.95 ms | 35.63 ms | 16.33× | 47.63× | 68 MiB |
+| Membrane map | 194.31 ms | 53.82 ms | 5.90 ms | 3.61× | 32.96× | 160 MiB |
+| Nuclear range | 1311.93 ms | 41.52 ms | 124.74 ms | 31.59× | 10.52× | 50 MiB |
+| NWG | 5.21 ms | 4.87 ms | 0.69 ms | 1.07× | 7.51× | 6 MiB |
+| Small-area reduction | 1.75 ms | 5.36 ms | 1.14 ms | 0.33× | 1.54× | 28 MiB |
+| Line-width modification | 13.11 ms | 5.42 ms | 0.60 ms | 2.42× | 21.69× | 4 MiB |
 
-Nuclear range was faster on CPU in this environment. Use CUDA when freeing CPU
-resources is more important, or use `AsyncEvaluator` when the GPU should remain
-focused on training. The first CUDA call also includes NVRTC/JIT setup and is
-not represented by these warmed values.
+Nuclear range was faster on the optimized CPU path than CUDA in this
+environment. Small-area reduction is also faster in VitLib than the optimized
+CPU wrapper for this input, while the CUDA path is faster. Use CUDA when freeing
+CPU resources is important, or use `AsyncEvaluator` when the GPU should remain
+focused on training. One-time CUDA NVRTC/JIT setup is excluded.
+
+With the production `map_step=1`, membrane map took 60.46 ms on Fast CPU and
+7.18 ms on Fast CUDA with 282 MiB of sampled CUDA workspace. VitLib did not
+finish that single call within a 45-second limit, so no misleading exact
+speedup is reported for that setting.
 
 See [performance and memory](docs/performance.md) for methodology, the
 1200-image workload estimate, and reproduction commands.
@@ -292,6 +302,10 @@ uv run pytest
 OMP_NUM_THREADS=4 uv run python benchmarks/benchmark.py
 ```
 
+This compares all deterministic and random-compatible public functions on the
+bundled fixtures and fails immediately if outputs differ. Use `--groups`,
+repeatable `--case`, and `--map-step` to narrow or adjust a run.
+
 CUDA tests and benchmarks require the optional extra and an accessible NVIDIA
 GPU:
 
@@ -304,4 +318,5 @@ OMP_NUM_THREADS=4 uv run --extra cuda python benchmarks/benchmark_torch_cuda.py
 Local builds use `-O3 -march=native` and link-time optimization when supported.
 Release wheels set `VITLIB_FAST_PORTABLE=ON` to avoid host-specific CPU
 instructions. See the [development guide](docs/development.md) for wheel and
-stub generation.
+stub generation. Contributions should follow [CONTRIBUTING.md](CONTRIBUTING.md),
+and vulnerabilities should be reported according to [SECURITY.md](SECURITY.md).

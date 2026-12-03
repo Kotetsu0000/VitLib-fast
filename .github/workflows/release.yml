@@ -17,9 +17,11 @@ on:
         required: true
         default: false
         type: boolean
-  # Automatic tag releases stay disabled while the repository is private.
-  # push:
-  #   tags: ["v*"]
+  push:
+    tags: ["v*"]
+
+env:
+  RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
 
 permissions:
   contents: read
@@ -28,13 +30,16 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
+      - name: Require an existing release tag
+        shell: bash
+        run: git show-ref --verify --quiet "refs/tags/$RELEASE_TAG"
       - name: Match tag to project version
-        env:
-          RELEASE_TAG: ${{ inputs.tag }}
         run: >-
           python -c "import os, pathlib, tomllib;
           version=tomllib.loads(pathlib.Path('pyproject.toml').read_text())['project']['version'];
@@ -64,15 +69,17 @@ jobs:
             arch: arm64
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.RELEASE_TAG }}
       - name: Build and test wheels
-        uses: pypa/cibuildwheel@v4.3.5
+        uses: pypa/cibuildwheel@f9b966cfadf4109556cadc5bb39ddb72d0ce664e # v4.3.5
         env:
           CIBW_ARCHS: ${{ matrix.arch }}
         with:
           output-dir: wheelhouse
       - name: Upload wheels
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wheels-${{ matrix.name }}
           path: wheelhouse/*.whl
@@ -83,16 +90,25 @@ jobs:
     needs: validate
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
       - name: Build source distribution
         run: |
-          python -m pip install --disable-pip-version-check build
+          python -m pip install --disable-pip-version-check build twine
           python -m build --sdist --outdir dist
+      - name: Check source distribution metadata
+        run: python -m twine check dist/*.tar.gz
+      - name: Install and smoke-test source distribution
+        run: |
+          python -m venv sdist-smoke-env
+          sdist-smoke-env/bin/python -m pip install --disable-pip-version-check dist/*.tar.gz
+          sdist-smoke-env/bin/python tests/wheel_smoke.py
       - name: Upload source distribution
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sdist
           path: dist/*.tar.gz
@@ -103,33 +119,42 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.RELEASE_TAG }}
       - name: Download wheels
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: wheels-*
           path: dist
           merge-multiple: true
       - name: Download source distribution
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: sdist
           path: dist
       - name: Create stable latest install assets
         shell: bash
         env:
-          RELEASE_BASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ inputs.tag }}/
+          RELEASE_BASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ env.RELEASE_TAG }}/
         run: |
           python -c "from pathlib import Path; archives=list(Path('dist').glob('vitlib_fast-*.tar.gz')); assert len(archives) == 1, f'expected one sdist, found {archives}'; Path('dist/vitlib-fast-latest.tar.gz').write_bytes(archives[0].read_bytes())"
           python scripts/generate_release_index.py --directory dist --base-url "$RELEASE_BASE_URL" --output dist/vitlib-fast-wheels.html
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v3
+          python scripts/generate_checksums.py --directory dist --output dist/SHA256SUMS
+      - name: Attest release artifacts
+        if: ${{ github.event.repository.visibility == 'public' }}
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
-          tag_name: ${{ inputs.tag }}
-          target_commitish: ${{ github.sha }}
-          draft: ${{ inputs.draft }}
-          prerelease: ${{ inputs.prerelease }}
+          subject-path: dist/*
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          draft: ${{ github.event_name == 'workflow_dispatch' && inputs.draft || false }}
+          prerelease: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease || false }}
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: dist/*

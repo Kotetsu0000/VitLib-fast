@@ -60,6 +60,8 @@ vitlib = { git = "https://github.com/Kotetsu0000/VitLib.git" }
 
 [dependency-groups]
 dev = [
-    "torch>=2.15.0",
     "vitlib",
+]
+cuda-test = [
+    "torch>=2.15.0",
 ]

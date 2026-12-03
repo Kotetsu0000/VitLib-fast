@@ -65,26 +65,31 @@ uv依存とActionsの更新を監視します。
     時点で固定URLが切り替わります。利用プロジェクトを新しいリリースへ更新する場合は、固定URLを
     `--find-links`へ再指定して`uv lock --refresh-package vitlib-fast`を実行します。
 
-private repositoryの通常のasset URLは匿名では取得できません。private期間中は認証済みの
-`gh release download`でwheelをディレクトリへ取得し、そのディレクトリを`--find-links`へ渡します。
+## ドキュメント公開
 
-## ドキュメントartifact
-
-公開後のドキュメントはGitHub Pagesで配信し、default branchの更新に合わせて自動build・deploy
-する運用を想定しています。private repositoryでの開発期間中だけは自動実行を無効にしており、
-`Build documentation` workflowを`workflow_dispatch`で実行すると、Zensical build、stubの鮮度、
-テストを確認して生成した`site/`をartifactとして保存します。repository公開時に
-`.github/workflows/docs.yml`のコメントアウトされたbranch triggerを有効化し、Pages deployを設定します。
+`Documentation` workflowはdefault branchへのpushまたは手動実行でZensical siteをbuildし、
+`github-pages` environmentを経由してGitHub Pagesへdeployします。GitHubのPages Sourceは
+`GitHub Actions`に設定します。
 
 ## repository公開時のGitHub設定
 
 repositoryをpublicへ変更した直後に、次をGitHub上で設定します。
 
-1. PagesのSourceを`GitHub Actions`へ変更します。
-2. `master`対象のrulesetを作成し、force push・削除を禁止してCI成功を必須にします。
-3. `v*`対象のtag rulesetを作成し、公開済みversion tagの更新・削除を制限します。
-4. Dependabot alerts、secret scanning、private vulnerability reportingを有効にします。
-5. Actionsの過去ログに公開すべきでない情報がないことを確認します。
+1. repositoryのAboutに説明、`https://kotetsu0000.github.io/VitLib-fast/`、および
+   `python`・`cpp`・`cuda`・`image-segmentation`・`cell-segmentation`・`pybind11`などのtopicsを設定します。
+2. **Settings > Pages > Build and deployment**のSourceを`GitHub Actions`へ変更します。
+3. 最初の`CI` workflowが成功した後、`master`対象のrulesetを作成し、force push・削除を
+   禁止します。必須status checkに`Tests (Python 3.11–3.14)`、`Performance regression`、
+   3 OSの`Native smoke`を登録します。
+4. `github-pages` environmentのdeployment branch/tag ruleを`master`に制限します。
+5. `v*`対象のtag rulesetを作成し、公開済みversion tagの更新・削除を制限します。
+6. **Settings > Actions > General**でGitHub公式に加え、Astral、PyPA、SoftpropsのActionsが
+   実行可能であることを確認します。
+7. Dependabot alerts、secret scanning、private vulnerability reportingを有効にします。
+8. Actionsの過去ログに公開すべきでない情報がないことを確認します。
+
+`Documentation` workflowの最初のdeploy成功後、AboutのwebsiteとREADMEのDocumentation badgeが
+公開siteを開くことを確認します。
 
 依存関係のversion updateは`.github/dependabot.yml`でuvとGitHub Actionsを毎週確認します。
 脆弱性は公開Issueへ記載せず、GitHubの`Report a vulnerability`から非公開で受け付けます。

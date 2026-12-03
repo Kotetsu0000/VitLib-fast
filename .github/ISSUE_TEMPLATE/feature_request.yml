@@ -1,0 +1,24 @@
+name: Feature request
+description: Propose an API, compatibility, or performance improvement
+title: "[Feature]: "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: Describe the training or evaluation workflow this would improve.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Include expected API shape, compatibility requirements, and backend scope.
+    validations:
+      required: true
+  - type: textarea
+    id: performance
+    attributes:
+      label: Performance and memory considerations
+      description: Describe expected image sizes, batch sizes, latency, and memory constraints.

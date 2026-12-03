@@ -13,7 +13,8 @@ VitLibはdevelopment groupからGitHubリポジトリをuvで取得し、互換�
 
 ```bash
 uv run pytest
-uv run --extra cuda pytest tests/test_cuda.py
+uv sync --extra test --extra cuda --group cuda-test
+uv run pytest tests/test_cuda.py
 ```
 
 通常の隔離環境でGPUが見えない場合、CUDAテストはskipされます。

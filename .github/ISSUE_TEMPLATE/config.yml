@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/Kotetsu0000/VitLib-fast/security/advisories/new
+    about: Report vulnerabilities privately instead of opening a public issue.

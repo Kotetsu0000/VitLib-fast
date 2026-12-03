@@ -1325,8 +1325,10 @@ test = [
 ]
 
 [package.dev-dependencies]
-dev = [
+cuda-test = [
     { name = "torch" },
+]
+dev = [
     { name = "vitlib" },
 ]
 
@@ -1344,10 +1346,8 @@ requires-dist = [
 provides-extras = ["test", "cuda", "docs"]
 
 [package.metadata.requires-dev]
-dev = [
-    { name = "torch", specifier = ">=2.15.0" },
-    { name = "vitlib", git = "https://github.com/Kotetsu0000/VitLib.git" },
-]
+cuda-test = [{ name = "torch", specifier = ">=2.15.0" }]
+dev = [{ name = "vitlib", git = "https://github.com/Kotetsu0000/VitLib.git" }]
 
 [[package]]
 name = "watchdog"

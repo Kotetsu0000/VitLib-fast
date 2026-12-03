@@ -1,11 +1,12 @@
 # VitLib-fast
 
+[![CI](https://github.com/Kotetsu0000/VitLib-fast/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Kotetsu0000/VitLib-fast/actions/workflows/ci.yml)
+[![Documentation](https://github.com/Kotetsu0000/VitLib-fast/actions/workflows/docs.yml/badge.svg?branch=master)](https://kotetsu0000.github.io/VitLib-fast/)
 [![GitHub Release](https://img.shields.io/github/v/release/Kotetsu0000/VitLib-fast?display_name=tag&sort=semver&logo=github)](https://github.com/Kotetsu0000/VitLib-fast/releases/latest)
 [![Python](https://img.shields.io/badge/Python-3.11--3.14-3776AB?logo=python&logoColor=white)](https://github.com/Kotetsu0000/VitLib-fast#supported-environments)
 [![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-555555)](https://github.com/Kotetsu0000/VitLib-fast#supported-environments)
 [![CPU](https://img.shields.io/badge/CPU-C%2B%2B20%20%7C%20OpenMP-00599C?logo=cplusplus&logoColor=white)](https://github.com/Kotetsu0000/VitLib-fast/blob/master/docs/performance.md)
 [![CUDA](https://img.shields.io/badge/CUDA-optional-76B900?logo=nvidia&logoColor=white)](https://github.com/Kotetsu0000/VitLib-fast/blob/master/docs/guides/pytorch.md)
-[![Documentation](https://img.shields.io/badge/docs-Zensical-526CFE)](https://kotetsu0000.github.io/VitLib-fast/)
 
 VitLib-fast is a result-compatible, high-performance implementation of
 [VitLib](https://github.com/Kotetsu0000/VitLib)'s cell membrane and cell nucleus
@@ -69,16 +70,6 @@ uv add \
   "vitlib-fast[cuda]"
 ```
 
-While the repository is private, use an authenticated GitHub CLI session:
-
-```bash
-gh release download \
-  --repo Kotetsu0000/VitLib-fast \
-  --pattern "*.whl" \
-  --dir ./vitlib-fast-wheels
-uv add --find-links ./vitlib-fast-wheels vitlib-fast
-```
-
 For an unsupported platform, a stable source archive is available. Building it
 locally requires a C++ compiler:
 
@@ -86,8 +77,8 @@ locally requires a C++ compiler:
 uv add "vitlib-fast @ https://github.com/Kotetsu0000/VitLib-fast/releases/latest/download/vitlib-fast-latest.tar.gz"
 ```
 
-See the [installation guide](docs/installation.md) for release refresh and
-private-repository details.
+See the [installation guide](docs/installation.md) for CUDA setup, source-build
+fallbacks, and refreshing an existing installation to a newer release.
 
 ## Quick start
 
@@ -310,9 +301,9 @@ CUDA tests and benchmarks require the optional extra and an accessible NVIDIA
 GPU:
 
 ```bash
-uv sync --extra test --extra docs --extra cuda
+uv sync --extra test --extra docs --extra cuda --group cuda-test
 uv run pytest tests/test_cuda.py
-OMP_NUM_THREADS=4 uv run --extra cuda python benchmarks/benchmark_torch_cuda.py
+OMP_NUM_THREADS=4 uv run --extra cuda --group cuda-test python benchmarks/benchmark_torch_cuda.py
 ```
 
 Local builds use `-O3 -march=native` and link-time optimization when supported.

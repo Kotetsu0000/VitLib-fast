@@ -13,14 +13,6 @@ uv add --find-links https://github.com/Kotetsu0000/VitLib-fast/releases/latest/d
 wheelから選ぶため、利用環境でのC++ビルドは不要です。GitHub Releaseをdraftまたはprereleaseの
 まま作成した場合は`releases/latest`の対象にならないため、通常のReleaseとして公開後に利用できます。
 
-通常の固定URLはrepositoryがpublicになってから利用します。private期間中に認証済みのGitHub CLIで
-検証する場合は、assetをダウンロードしてローカルパスから追加します。
-
-```bash
-gh release download --repo Kotetsu0000/VitLib-fast --pattern "*.whl" --dir ./vitlib-fast-wheels
-uv add --find-links ./vitlib-fast-wheels vitlib-fast
-```
-
 既に固定URLを依存として追加しており、新しいリリースへ更新する場合はキャッシュも更新します。
 
 ```bash
@@ -81,6 +73,6 @@ uv run zensical serve
 CUDA実機テストも導入する場合は次のようにします。
 
 ```bash
-uv sync --extra test --extra docs --extra cuda
+uv sync --extra test --extra docs --extra cuda --group cuda-test
 uv run pytest tests/test_cuda.py
 ```

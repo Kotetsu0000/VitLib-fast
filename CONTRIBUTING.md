@@ -26,7 +26,7 @@ uv lock --check
 CUDA changes also require an NVIDIA GPU and the optional dependencies:
 
 ```bash
-uv sync --extra test --extra docs --extra cuda
+uv sync --extra test --extra docs --extra cuda --group cuda-test
 uv run pytest tests/test_cuda.py
 ```
 

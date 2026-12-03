@@ -38,7 +38,7 @@ Fast CPUで約197秒、Fast CUDAで約51秒、細胞核rangeがFast CPUで約50�
 
 ```bash
 OMP_NUM_THREADS=4 uv run python benchmarks/benchmark.py
-OMP_NUM_THREADS=4 uv run --extra cuda python benchmarks/benchmark_torch_cuda.py
+OMP_NUM_THREADS=4 uv run --extra cuda --group cuda-test python benchmarks/benchmark_torch_cuda.py
 ```
 
 CPU版は評価関数、NWGを含む補助カーネル、画像処理、random系ラッパーを同一入力で比較し、
@@ -56,6 +56,6 @@ VitLib側は非常に時間がかかるため、通常の比較では`32`を既�
 VitLibを待たずに`map_step=1`のFast CPU/CUDAだけを比較する場合:
 
 ```bash
-OMP_NUM_THREADS=4 uv run --extra cuda python benchmarks/benchmark_torch_cuda.py \
+OMP_NUM_THREADS=4 uv run --extra cuda --group cuda-test python benchmarks/benchmark_torch_cuda.py \
   --case membrane_map --map-step 1 --skip-vitlib
 ```

@@ -9,6 +9,9 @@ import pytest
 
 import VitLib
 import vitlib_fast
+from VitLib.VitLib_python.nucleus import (
+    evaluate_nuclear_prediction as evaluate_nuclear_prediction_python,
+)
 
 
 def test_public_version_matches_distribution_metadata():
@@ -73,7 +76,12 @@ def test_nuclear_helper_and_single_api_matches_vitlib():
     centers = np.asarray([[2.0, 3.0], [11.0, 19.0], [30.0, 40.0]])
     np.testing.assert_allclose(vitlib_fast.euclidean_distance(ext, centers), np.asarray(VitLib.euclidean_distance(ext, centers)), atol=1e-7)
     for mode in ("inclusion", "proximity", "iou"):
-        expected = VitLib.evaluate_nuclear_prediction(pred, ans, threshold=90, del_area=2, eval_mode=mode, distance=5)
+        # VitLib's single-image Cython IoU path mutates shared accumulators in
+        # prange and is nondeterministic. Its Python path expresses the same
+        # algorithm without that data race and is the stable compatibility
+        # reference. The range evaluator does not have this race.
+        reference = evaluate_nuclear_prediction_python if mode == "iou" else VitLib.evaluate_nuclear_prediction
+        expected = reference(pred, ans, threshold=90, del_area=2, eval_mode=mode, distance=5)
         actual = vitlib_fast.evaluate_nuclear_prediction(pred, ans, threshold=90, del_area=2, eval_mode=mode, distance=5)
         assert actual.keys() == expected.keys()
         for key in actual:
